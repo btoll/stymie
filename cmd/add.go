@@ -19,8 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/btoll/stymie/plugin"
-	"github.com/btoll/stymie/stymie"
+	"github.com/btoll/stymie"
 	"github.com/spf13/cobra"
 )
 
@@ -31,27 +30,34 @@ var addCmd = &cobra.Command{
 		if len(args) == 0 {
 			exit("No key name provided, aborting.")
 		}
-		s, err := stymie.GetStymie[*plugin.GPG]()
+
+		config, err := stymie.GetConfigFileContents()
 		if err != nil {
 			exit(fmt.Sprintf("%s", err))
 		}
-		decryptedKeys := stymie.Keys{}
-		err = json.Unmarshal(s.Keys, &decryptedKeys)
-		newkey := args[0]
+		stymieConfig, err := stymie.GetStymieConfig(config)
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		decryptedKeys, err := stymieConfig.GetDecryptedKeys()
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
 
+		newkey := args[0]
 		if _, ok := decryptedKeys[newkey]; !ok {
 			// Add the new key => struct.
-			decryptedKeys[newkey] = s.GetKeyFields()
+			decryptedKeys[newkey] = stymieConfig.GetKeyFields()
 			keys, err := json.Marshal(decryptedKeys)
 			if err != nil {
 				exit(fmt.Sprintf("%s", err))
 			}
-			encryptedKeys, err := s.Encrypt(keys)
+			encryptedKeys, err := stymieConfig.Encrypt(keys)
 			if err != nil {
 				exit(fmt.Sprintf("%s", err))
 			}
-			s.Keys = encryptedKeys
-			err = s.PutFileContents()
+			stymieConfig.Keys = encryptedKeys
+			err = stymieConfig.PutFileContents()
 			if err != nil {
 				exit(fmt.Sprintf("%s", err))
 			}

@@ -16,7 +16,6 @@
 /*
 TODO
 - 'export HISTIGNORE="stymie *:$HISTIGNORE"\n'
-- allow .stymie.d to be installed anywhere and even change the name
 - if not accepting default stymie location, get full pathname to put in Dir field
 - remove .stymie.d dir on error (when initializing)
 */
@@ -25,12 +24,10 @@ package cmd
 
 import (
 	"fmt"
-	"io/ioutil"
-	"path/filepath"
-	"strconv"
+	"os"
 
+	"github.com/btoll/stymie"
 	"github.com/btoll/stymie/plugin"
-	"github.com/btoll/stymie/stymie"
 	"github.com/spf13/cobra"
 )
 
@@ -38,35 +35,28 @@ var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initializes the `stymie` database",
 	Run: func(cmd *cobra.Command, args []string) {
-		files, err := ioutil.ReadDir("./plugin")
-		if err != nil {
-			exit(fmt.Sprintf("%s", err))
+		configFile := stymie.GetConfigFile()
+		if _, err := os.Stat(configFile); err == nil {
+			exit(fmt.Sprintf("Config file already exists (%s), aborting...", configFile))
 		}
-		var pluginNames []string
 		fmt.Println("Please choose a plugin:")
-		for _, file := range files {
-			f := file.Name()
-			pname := f[:len(f)-len(filepath.Ext(f))]
-			if pname != "plugin" {
-				fmt.Printf("\t(%d) %s\n", len(pluginNames)+1, pname)
-				pluginNames = append(pluginNames, pname)
-			}
+		plugins := plugin.GetRegisteredPlugins()
+		for key := range plugins {
+			fmt.Printf("%s, ", key)
 		}
-		var str string
-		fmt.Print("Select: ")
-		fmt.Scanf("%s", &str)
-		num, err := strconv.Atoi(str)
-		// Adjust for zero-based.
-		num -= 1
-		if err != nil || num < 0 || num >= len(pluginNames) {
-			exit("You must make a valid selection.")
+		var choice string
+		fmt.Printf("\n\nSelect [GPG]: ")
+		fmt.Scanf("%s", &choice)
+		switch choice {
+		case "":
+			choice = "GPG"
 		}
-		pluginChoice := pluginNames[num]
-		fmt.Printf("Installing the %s plugin.\n", pluginChoice)
-		pluginFactory := plugin.Factory[plugin.GPG]{}
-		p := pluginFactory.Create()
-		stymie := stymie.New[*plugin.GPG](p)
-		err = stymie.Init()
+		fn, ok := plugins[choice]
+		if !ok {
+			exit(fmt.Sprintf("Plugin %s not found", choice))
+		}
+		fmt.Printf("Installing the %s plugin.\n", choice)
+		err := stymie.New(choice, fn()).Init()
 		if err != nil {
 			exit(fmt.Sprintf("%s", err))
 		}

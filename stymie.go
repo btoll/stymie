@@ -16,10 +16,9 @@
 package stymie
 
 import (
+	"bufio"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/ioutil"
 	"os"
 	"strconv"
 	"strings"
@@ -36,52 +35,61 @@ func formatError(err error) error {
 	return fmt.Errorf("[ERROR] %v\n", err)
 }
 
-func getConfigFile() string {
-	return fmt.Sprintf("%s/%s", getStymieDir(), configFile)
-}
-
 func getStymieDir() string {
 	var path string
-
 	if path = os.Getenv("STYMIE"); path == "" {
 		path = os.Getenv("HOME")
 	}
-
 	return fmt.Sprintf("%s/%s", path, stymieDir)
 }
 
+func GetConfigFile() string {
+	return fmt.Sprintf("%s/%s", getStymieDir(), configFile)
+}
+
 func GetConfigFileContents() ([]byte, error) {
-	return ioutil.ReadFile(getConfigFile())
+	return os.ReadFile(GetConfigFile())
+}
+
+func GetPluginName(config []byte) (string, error) {
+	pluginRawConfig := struct {
+		Plugin json.RawMessage `json:"plugin"`
+	}{}
+	err := json.Unmarshal(config, &pluginRawConfig)
+	if err != nil {
+		return "", err
+	}
+	plug := struct {
+		Name string `json:"name"`
+	}{}
+	err = json.Unmarshal(pluginRawConfig.Plugin, &plug)
+	if err != nil {
+		return "", err
+	}
+	return plug.Name, nil
 }
 
 // This function will also decrypt the keys.
-func GetStymie[T plugin.Plugin]() (*Stymie[T], error) {
-	b, err := GetConfigFileContents()
+func GetStymieConfig(config []byte) (*Stymie, error) {
+	name, err := GetPluginName(config)
 	if err != nil {
 		return nil, err
 	}
-	var s Stymie[T]
-	err = json.Unmarshal(b, &s)
+	p, err := plugin.GetPlugin(name)
 	if err != nil {
 		return nil, err
 	}
-	b, err = s.Decrypt(s.Keys)
-	if err != nil {
-		return nil, formatError(err)
+	stymieConfig := &Stymie{
+		Plugin: p,
 	}
-	s.Keys = b
-	return &s, nil
+	err = json.Unmarshal(config, &stymieConfig)
+	if err != nil {
+		return nil, err
+	}
+	return stymieConfig, nil
 }
 
-type Stymie[T plugin.Plugin] struct {
-	Dir        string      `json:"dir"`
-	Plugin     T           `json:"plugin"`
-	PassConfig *PassConfig `json:"passConfig"`
-	//	Keys       map[string]*Key `json:"keys"`
-	Keys []byte `json:"keys"`
-}
-
-type PassConfig struct {
+type PasswordConfig struct {
 	Diceware  int `json:"diceware"`  // Number of words in a Diceware passphrase.
 	Sillypass int `json:"sillypass"` // Number of characters in a Sillypass password.
 }
@@ -92,19 +100,29 @@ type Key struct {
 	Fields map[string]string `json:"fields"`
 }
 
-func New[T plugin.Plugin](p T) *Stymie[T] {
-	return &Stymie[T]{
+type StymieConfig struct {
+}
+
+type Stymie struct {
+	Dir            string          `json:"dir"`
+	Plugin         plugin.Plugin   `json:"plugin"`
+	PasswordConfig *PasswordConfig `json:"passphraseConfig"`
+	Keys           []byte          `json:"keys"`
+}
+
+func New(name string, p plugin.Plugin) *Stymie {
+	return &Stymie{
 		Dir:    getStymieDir(),
 		Plugin: p,
-		Keys:   []byte{},
-		PassConfig: &PassConfig{
+		PasswordConfig: &PasswordConfig{
 			Diceware:  6,
 			Sillypass: 12,
 		},
+		Keys: []byte{},
 	}
 }
 
-func (s *Stymie[T]) addNewFields(k *Key) *Key {
+func (s *Stymie) addNewFields(k *Key) *Key {
 	var str, n, v string
 
 	fmt.Print("Create another field? [y/N]: ")
@@ -113,30 +131,34 @@ func (s *Stymie[T]) addNewFields(k *Key) *Key {
 	case "y":
 		fallthrough
 	case "Y":
+	OuterLoop:
 		for {
+			scanner := bufio.NewScanner(os.Stdin)
 			fmt.Print("Name: ")
-
-			if _, err := fmt.Scanf("%s", &n); err != nil {
-				fmt.Println("Cannot be blank.")
-			} else {
-				fmt.Print("Value: ")
-
-				if _, err := fmt.Scanf("%s", &v); err != nil {
+			for scanner.Scan() {
+				n = scanner.Text()
+				if n == "" {
 					fmt.Println("Cannot be blank.")
-				} else {
-					k.Fields[n] = v
-					break
+					continue OuterLoop
 				}
+				break
 			}
+			fmt.Print("Value: ")
+			for scanner.Scan() {
+				v = scanner.Text()
+				break
+			}
+			if err := scanner.Err(); err != nil {
+			}
+			k.Fields[n] = v
+			break
 		}
-
 		s.addNewFields(k)
 	}
-
 	return k
 }
 
-func (s Stymie[T]) Configure() error {
+func (s Stymie) Configure() error {
 	var str string
 	var i int
 
@@ -152,38 +174,51 @@ func (s Stymie[T]) Configure() error {
 		return err
 	}
 
-	fmt.Print("How many words should Diceware use to generate a passphrase? [6]: ")
+	fmt.Printf("How many words should Diceware use to generate a passphrase? [%d]: ", s.PasswordConfig.Diceware)
 	fmt.Scanf("%s", &str)
 	i, _ = strconv.Atoi(str)
 	// Equals zero if there was an error, such as a user entering characters that
 	// couldn't be converted to an integer.
 	// So, don't check for and return an error.
 	if i != 0 {
-		s.PassConfig.Diceware = i
+		s.PasswordConfig.Diceware = i
 	}
 
-	fmt.Print("How many characters should Sillypass use to generate a password? [12]: ")
+	fmt.Printf("How many characters should Sillypass use to generate a password? [%d]: ", s.PasswordConfig.Sillypass)
 	fmt.Scanf("%s", &str)
 	// Equals zero if there was an error, such as a user entering characters that
 	// couldn't be converted to an integer.
 	// So, don't check for and return an error.
 	i, _ = strconv.Atoi(str)
 	if i != 0 {
-		s.PassConfig.Sillypass = i
+		s.PasswordConfig.Sillypass = i
 	}
 
 	return nil
 }
 
-func (s *Stymie[T]) Decrypt(b []byte) ([]byte, error) {
+func (s *Stymie) Decrypt(b []byte) ([]byte, error) {
 	return s.Plugin.Decrypt(b)
 }
 
-func (s *Stymie[T]) Encrypt(b []byte) ([]byte, error) {
+func (s *Stymie) Encrypt(b []byte) ([]byte, error) {
 	return s.Plugin.Encrypt(b)
 }
 
-func (s *Stymie[T]) GeneratePassphrase(fn func() string) string {
+func (s *Stymie) GetDecryptedKeys() (Keys, error) {
+	b, err := s.Decrypt(s.Keys)
+	if err != nil {
+		return nil, err
+	}
+	keys := Keys{}
+	err = json.Unmarshal(b, &keys)
+	if err != nil {
+		return nil, err
+	}
+	return keys, nil
+}
+
+func (s *Stymie) GeneratePassphrase(fn func() string) string {
 	var t string
 	str := fn()
 	fmt.Println(str)
@@ -197,46 +232,41 @@ func (s *Stymie[T]) GeneratePassphrase(fn func() string) string {
 		return s.GeneratePassphrase(fn)
 	default:
 		// Remove spaces (nop for Sillypass).
-		return strings.Replace(str, " ", "", -1)
+		return strings.ReplaceAll(str, " ", "")
 	}
-
-	return ""
 }
 
-func (s *Stymie[T]) GetKeyFields() *Key {
+func (s *Stymie) GetKeyFields() *Key {
 	k := &Key{
 		Fields: make(map[string]string),
 	}
 
+	var str string
+
+	fmt.Print("URL: ")
+	// Note that we don't care if there's an error here!
+	fmt.Scanf("%s", &str)
+
+	k.Fields["url"] = str
+
 	for {
-		var str string
-
-		fmt.Print("URL: ")
-		// Note that we don't care if there's an error here!
-		fmt.Scanf("%s", &str)
-
-		k.Fields["url"] = str
-
-		for {
-			fmt.Print("Username: ")
-			if _, err := fmt.Scanf("%s", &str); err != nil {
-				fmt.Println("Cannot be blank.")
-			} else {
-				k.Fields["username"] = str
-				break
-			}
+		fmt.Print("Username: ")
+		if _, err := fmt.Scanf("%s", &str); err != nil {
+			fmt.Println("Cannot be blank.")
+		} else {
+			k.Fields["username"] = str
+			break
 		}
-
-		fmt.Println("Password generation method:")
-		k.Fields["password"] = s.GetPassword()
-		k = s.addNewFields(k)
-		break
 	}
+
+	fmt.Println("Password generation method:")
+	k.Fields["password"] = s.GetPassword()
+	k = s.addNewFields(k)
 
 	return k
 }
 
-func (s *Stymie[T]) GetPassword() string {
+func (s *Stymie) GetPassword() string {
 	var str string
 
 	fmt.Println("\t(1) Diceware (passphrase)")
@@ -247,9 +277,8 @@ func (s *Stymie[T]) GetPassword() string {
 	fmt.Scanf("%s", &str)
 	switch str {
 	case "2":
-		// TODO
 		return s.GeneratePassphrase(func() string {
-			return sillypass.Generate(s.PassConfig.Sillypass)
+			return sillypass.Generate(s.PasswordConfig.Sillypass)
 		})
 	case "3":
 		for {
@@ -258,22 +287,20 @@ func (s *Stymie[T]) GetPassword() string {
 				fmt.Println("Cannot be blank.")
 			} else {
 				return str
-				break
 			}
 		}
 	case "4":
 		break
 	default:
 		return s.GeneratePassphrase(func() string {
-			return diceware.Generate(s.PassConfig.Diceware, "")
+			return diceware.Generate(s.PasswordConfig.Diceware, "")
 		})
-		//			k.generatePassphrase(diceware.Generate)
 	}
 
 	return ""
 }
 
-func (s *Stymie[T]) GetUpdatedFields(k *Key) *Key {
+func (s *Stymie) GetUpdatedFields(k *Key) *Key {
 	newkey := &Key{
 		Fields: make(map[string]string),
 	}
@@ -302,7 +329,7 @@ func (s *Stymie[T]) GetUpdatedFields(k *Key) *Key {
 	return s.addNewFields(newkey)
 }
 
-func (s *Stymie[T]) Init() error {
+func (s *Stymie) Init() error {
 	err := s.Configure()
 	if err != nil {
 		return err
@@ -318,7 +345,7 @@ func (s *Stymie[T]) Init() error {
 	return nil
 }
 
-func (s *Stymie[T]) MakeConfigFile() error {
+func (s *Stymie) MakeConfigFile() error {
 	f, err := os.Create(fmt.Sprintf("%s/%s", s.Dir, configFile))
 	defer f.Close()
 	if err != nil {
@@ -348,21 +375,20 @@ func (s *Stymie[T]) MakeConfigFile() error {
 	return nil
 }
 
-func (s *Stymie[T]) MakeDir() error {
-	_, err := os.Stat(s.Dir)
-	if !os.IsNotExist(err) {
-		return errors.New(fmt.Sprintf("%s already exists, exiting.", s.Dir))
+func (s *Stymie) MakeDir() error {
+	if _, err := os.Stat(s.Dir); err == nil {
+		return fmt.Errorf("%s already exists, exiting.", s.Dir)
 	}
 	return os.Mkdir(s.Dir, 0700)
 }
 
-func (s *Stymie[T]) PutFileContents() error {
+func (s *Stymie) PutFileContents() error {
 	// Back to json (maybe combine this with the actual encryption?).
 	b, err := json.Marshal(s)
 	if err != nil {
 		return formatError(err)
 	}
-	err = ioutil.WriteFile(getConfigFile(), b, 0700)
+	err = os.WriteFile(GetConfigFile(), b, 0700)
 	if err != nil {
 		return formatError(err)
 	}

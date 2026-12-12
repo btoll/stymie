@@ -15,12 +15,20 @@
 
 package plugin
 
+func init() {
+	RegisterPlugin("Dummy",
+		func() Plugin {
+			return &Dummy{}
+		},
+	)
+}
+
 type Dummy struct {
-	Name string `json:"name,noempty"`
+	Name string `json:"name,omitempty"`
 }
 
 func (d *Dummy) Configure() error {
-	d.Name = "dummy"
+	d.Name = "Dummy"
 	return nil
 }
 
@@ -30,4 +38,8 @@ func (d *Dummy) Decrypt(b []byte) ([]byte, error) {
 
 func (d *Dummy) Encrypt(b []byte) ([]byte, error) {
 	return b, nil
+}
+
+func (d *Dummy) GetType() string {
+	return d.Name
 }

@@ -16,11 +16,9 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 
-	"github.com/btoll/stymie/plugin"
-	"github.com/btoll/stymie/stymie"
+	"github.com/btoll/stymie"
 	"github.com/spf13/cobra"
 )
 
@@ -31,16 +29,21 @@ var hasCmd = &cobra.Command{
 		if len(args) == 0 {
 			exit("No key name provided, aborting.")
 		}
+
+		config, err := stymie.GetConfigFileContents()
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		stymieConfig, err := stymie.GetStymieConfig(config)
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		decryptedKeys, err := stymieConfig.GetDecryptedKeys()
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+
 		keyname := args[0]
-		s, err := stymie.GetStymie[*plugin.GPG]()
-		if err != nil {
-			exit(fmt.Sprintf("%s", err))
-		}
-		decryptedKeys := stymie.Keys{}
-		err = json.Unmarshal(s.Keys, &decryptedKeys)
-		if err != nil {
-			exit(fmt.Sprintf("%s", err))
-		}
 		fmt.Printf("%t\n", decryptedKeys[keyname] != nil)
 	},
 }

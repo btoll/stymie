@@ -16,12 +16,10 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 
-	"github.com/btoll/stymie/plugin"
-	"github.com/btoll/stymie/stymie"
+	"github.com/btoll/stymie"
 	"github.com/spf13/cobra"
 )
 
@@ -31,32 +29,19 @@ func (a ByKey) Len() int           { return len(a) }
 func (a ByKey) Less(i, j int) bool { return a[i] < a[j] }
 func (a ByKey) Swap(i, j int)      { a[i], a[j] = a[j], a[i] }
 
-type Interface interface {
-	// Len is the number of elements in the collection.
-	Len() int
-	// Less reports whether the element with
-	// index i should sort before the element with index j.
-	Less(i, j int) bool
-	// Swap swaps the elements with indexes i and j.
-	Swap(i, j int)
-}
-
 var listCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all saved keys",
 	Run: func(cmd *cobra.Command, args []string) {
-		//		s, err := stymie.GetStymie[*plugin.GPG]()
-		//		w := "gpg"
-		//		var pl plugin.Plugin
-		//		if w == "gpg" {
-		//			pl = plugin.GPG
-		//		}
-		s, err := stymie.GetStymie[*plugin.GPG]()
+		config, err := stymie.GetConfigFileContents()
 		if err != nil {
 			exit(fmt.Sprintf("%s", err))
 		}
-		decryptedKeys := stymie.Keys{}
-		err = json.Unmarshal(s.Keys, &decryptedKeys)
+		stymieConfig, err := stymie.GetStymieConfig(config)
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		decryptedKeys, err := stymieConfig.GetDecryptedKeys()
 		if err != nil {
 			exit(fmt.Sprintf("%s", err))
 		}

@@ -15,12 +15,20 @@
 
 package plugin
 
+func init() {
+	RegisterPlugin("Plaintext",
+		func() Plugin {
+			return &Plaintext{}
+		},
+	)
+}
+
 type Plaintext struct {
-	Name string `json:"name,noempty"`
+	Name string `json:"name,omitempty"`
 }
 
 func (p *Plaintext) Configure() error {
-	p.Name = "plaintext"
+	p.Name = "Plaintext"
 	return nil
 }
 
@@ -30,4 +38,8 @@ func (p *Plaintext) Decrypt(b []byte) ([]byte, error) {
 
 func (p *Plaintext) Encrypt(b []byte) ([]byte, error) {
 	return b, nil
+}
+
+func (p *Plaintext) GetType() string {
+	return p.Name
 }

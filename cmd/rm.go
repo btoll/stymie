@@ -19,8 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/btoll/stymie/plugin"
-	"github.com/btoll/stymie/stymie"
+	"github.com/btoll/stymie"
 	"github.com/spf13/cobra"
 )
 
@@ -31,16 +30,21 @@ var rmCmd = &cobra.Command{
 		if len(args) == 0 {
 			exit("No key name provided, aborting.")
 		}
+
+		config, err := stymie.GetConfigFileContents()
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		stymieConfig, err := stymie.GetStymieConfig(config)
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		decryptedKeys, err := stymieConfig.GetDecryptedKeys()
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+
 		toRemove := args[0]
-		s, err := stymie.GetStymie[*plugin.GPG]()
-		if err != nil {
-			exit(fmt.Sprintf("%s", err))
-		}
-		decryptedKeys := stymie.Keys{}
-		err = json.Unmarshal(s.Keys, &decryptedKeys)
-		if err != nil {
-			exit(fmt.Sprintf("%s", err))
-		}
 		if _, ok := decryptedKeys[toRemove]; ok {
 			var choice string
 			fmt.Print("Are you sure you wish to delete the key [y/N]: ")
@@ -60,12 +64,12 @@ var rmCmd = &cobra.Command{
 				if err != nil {
 					exit(fmt.Sprintf("%s", err))
 				}
-				encryptedKeys, err := s.Encrypt(keys)
+				encryptedKeys, err := stymieConfig.Encrypt(keys)
 				if err != nil {
 					exit(fmt.Sprintf("%s", err))
 				}
-				s.Keys = encryptedKeys
-				err = s.PutFileContents()
+				stymieConfig.Keys = encryptedKeys
+				err = stymieConfig.PutFileContents()
 				if err != nil {
 					exit(fmt.Sprintf("%s", err))
 				}

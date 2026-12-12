@@ -16,12 +16,15 @@
 package cmd
 
 import (
-	"encoding/json"
 	"fmt"
 
-	"github.com/btoll/stymie/plugin"
-	"github.com/btoll/stymie/stymie"
+	"github.com/btoll/stymie"
 	"github.com/spf13/cobra"
+)
+
+var (
+	field  string
+	shadow bool
 )
 
 var getCmd = &cobra.Command{
@@ -31,19 +34,36 @@ var getCmd = &cobra.Command{
 		if len(args) == 0 {
 			exit("No key name provided, aborting.")
 		}
+
+		config, err := stymie.GetConfigFileContents()
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		stymieConfig, err := stymie.GetStymieConfig(config)
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+		decryptedKeys, err := stymieConfig.GetDecryptedKeys()
+		if err != nil {
+			exit(fmt.Sprintf("%s", err))
+		}
+
 		keyname := args[0]
-		s, err := stymie.GetStymie[*plugin.GPG]()
-		if err != nil {
-			exit(fmt.Sprintf("%s", err))
-		}
-		decryptedKeys := stymie.Keys{}
-		err = json.Unmarshal(s.Keys, &decryptedKeys)
-		if err != nil {
-			exit(fmt.Sprintf("%s", err))
-		}
 		if _, ok := decryptedKeys[keyname]; ok {
+			if field != "" {
+				if v, ok := decryptedKeys[keyname].Fields[field]; ok {
+					fmt.Printf("%s\n", v)
+					return
+				} else {
+					exit("Field doesn't exist, exiting.")
+				}
+			}
 			fmt.Printf("[stymie] Printing key `%s`\n\n", keyname)
 			for key, value := range decryptedKeys[keyname].Fields {
+				if key == "password" && shadow {
+					fmt.Printf("%s: ************\n", key)
+					continue
+				}
 				fmt.Printf("%s: %s\n", key, value)
 			}
 		} else {
@@ -53,5 +73,7 @@ var getCmd = &cobra.Command{
 }
 
 func init() {
+	getCmd.Flags().StringVarP(&field, "field", "f", "", "Print only the specified field")
+	getCmd.Flags().BoolVar(&shadow, "shadow", false, "Obfuscate the password")
 	RootCmd.AddCommand(getCmd)
 }

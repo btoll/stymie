@@ -19,12 +19,20 @@ import (
 	"encoding/base64"
 )
 
+func init() {
+	RegisterPlugin("Base64",
+		func() Plugin {
+			return &Base64{}
+		},
+	)
+}
+
 type Base64 struct {
-	Name string `json:"name,noempty"`
+	Name string `json:"name,omitempty"`
 }
 
 func (b *Base64) Configure() error {
-	b.Name = "base64"
+	b.Name = "Base64"
 	return nil
 }
 
@@ -32,8 +40,19 @@ func (b *Base64) Decrypt(chars []byte) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(string(chars))
 }
 
+// Note base64 encoding here will result in a double base64 encoding
+// when writing the []byte field to the config file.
+//
+// First, it base64 encodes here and returns the base64 encoded
+// []byte field.  Then, when marshaling a []byte field, it will base64
+// encode again (this is the default behavior for encoding/json since it
+// must encode safely to store as json).
 func (b *Base64) Encrypt(chars []byte) ([]byte, error) {
 	dst := make([]byte, base64.StdEncoding.EncodedLen(len(chars)))
 	base64.StdEncoding.Encode(dst, chars)
 	return dst, nil
+}
+
+func (b *Base64) GetType() string {
+	return b.Name
 }

@@ -18,25 +18,71 @@
 
 package plugin
 
+import (
+	"fmt"
+	"io"
+	"os/exec"
+)
+
 type Plugin interface {
-	*Base64 | *GPG | *Plaintext
+	//	*Base64 | *GPG | *Plaintext
 	Configure() error
-	Encrypt([]byte) ([]byte, error)
 	Decrypt([]byte) ([]byte, error)
+	Encrypt([]byte) ([]byte, error)
+	GetType() string
 }
 
-type Factory[T any] struct{}
-
-func (f Factory[T]) Create() *T {
-	var a T
-	return &a
-}
-
-//func New[T Plugin](b []byte) T {
-//	t := new(T)
-//	err := json.Unmarshal(b, t)
-//	if err != nil {
-//		log.Fatal(err)
-//	}
-//	return *t
+//type Factory[T any] struct{}
+//
+//func (f Factory[T]) Create() *T {
+//	var a T
+//	return &a
 //}
+
+func spawnGPG(cmd string, b []byte) ([]byte, error) {
+	gpgCmd := exec.Command("bash", "-c", cmd)
+	gpgIn, err := gpgCmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+
+	gpgOut, err := gpgCmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+
+	gpgCmd.Start()
+	gpgIn.Write(b)
+	gpgIn.Close()
+
+	gpgBytes, err := io.ReadAll(gpgOut)
+	if err != nil {
+		return nil, err
+	}
+
+	err = gpgCmd.Wait()
+	if err != nil {
+		return nil, err
+	}
+	return gpgBytes, nil
+}
+
+type PluginConfigs map[string]func() Plugin
+
+var pluginConfigs = make(PluginConfigs)
+
+func GetPlugin(name string) (Plugin, error) {
+	fn, ok := pluginConfigs[name]
+	if !ok {
+		return nil, fmt.Errorf("The `%s` plugin does not exist", name)
+	}
+	return fn(), nil
+}
+
+func GetRegisteredPlugins() PluginConfigs {
+	return pluginConfigs
+}
+
+func RegisterPlugin(name string, fn func() Plugin) {
+	pluginConfigs[name] = fn
+}

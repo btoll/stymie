@@ -18,21 +18,27 @@ package plugin
 import (
 	"errors"
 	"fmt"
-	"io/ioutil"
-	"os/exec"
 	"strings"
 )
 
+func init() {
+	RegisterPlugin("GPG",
+		func() Plugin {
+			return &GPG{}
+		},
+	)
+}
+
 // https://talks.golang.org/2012/10things.slide#4
 type GPG struct {
-	Name      string `json:"name,noempty"`
-	Armor     bool   `json:"armor,noempty"`
-	Sign      bool   `json:"sign,noempty"`
-	Recipient string `json:"recipient,noempty"`
+	Name      string `json:"name,omitempty"`
+	Armor     bool   `json:"armor,omitempty"`
+	Sign      bool   `json:"sign,omitempty"`
+	Recipient string `json:"recipient,omitempty"`
 }
 
 func (g *GPG) Configure() error {
-	g.Name = "gpg"
+	g.Name = "GPG"
 
 	var s string
 	fmt.Print("Enter the email address or key ID of your public key: ")
@@ -82,27 +88,6 @@ func (g *GPG) Encrypt(b []byte) ([]byte, error) {
 	return spawnGPG(cmd, b)
 }
 
-func spawnGPG(cmd string, b []byte) ([]byte, error) {
-	gpgCmd := exec.Command("bash", "-c", cmd)
-	gpgIn, err := gpgCmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-
-	gpgOut, err := gpgCmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-
-	gpgCmd.Start()
-	gpgIn.Write(b)
-	gpgIn.Close()
-
-	gpgBytes, err := ioutil.ReadAll(gpgOut)
-	if err != nil {
-		return nil, err
-	}
-
-	gpgCmd.Wait()
-	return gpgBytes, nil
+func (g *GPG) GetType() string {
+	return g.Name
 }
